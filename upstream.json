@@ -6,8 +6,8 @@
   },
   "libsidplayfp": {
     "repository": "https://github.com/libsidplayfp/libsidplayfp",
-    "ref": "v3.1.1",
-    "commit": "732fa8ec8131fc75aafc2eaea583ddcdeea2a3cc"
+    "ref": "v3.2.0",
+    "commit": "0ec6e4a4bc66dde05fb79e3d47cae988cb7d7030"
   },
   "libresidfp": {
     "repository": "https://github.com/libsidplayfp/libresidfp",
