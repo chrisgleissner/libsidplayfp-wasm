@@ -1,9 +1,17 @@
-FROM emscripten/emsdk:3.1.74
+# Debian's Emscripten package, not emsdk: distributions that rebuild this
+# WebAssembly from source build with Debian's toolchain, so the published
+# artifacts come from the same package and can be verified byte for byte.
+# scripts/build-host.sh reads EMSCRIPTEN_DEB_VERSION from this line.
+FROM debian:trixie
+
+ARG EMSCRIPTEN_DEB_VERSION=3.1.69+dfsg-3
 
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
+    emscripten=${EMSCRIPTEN_DEB_VERSION} \
+    nodejs \
     build-essential \
     git \
     python3 \

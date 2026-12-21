@@ -32,8 +32,16 @@
  *   adopt-mirror [--published <json>]         switch to mirror mode
  *   emit-constants                            regenerate src/upstream-versions.ts
  *   verify                                    assert the repository is self-consistent
+ *
+ * Both upstream sources are also git submodules under third_party/, so a
+ * recursive clone holds everything needed to rebuild dist/ without a network.
+ * `verify` checks that each gitlink in the index equals the commit pinned in
+ * upstream.json, and `update` moves the libsidplayfp submodule together with the
+ * pin. Only `update` fetches; every other command stays offline.
  */
 
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
@@ -44,6 +52,10 @@ const PACKAGE_ROOT = path.resolve(SCRIPT_DIR, "..");
 const UPSTREAM_PATH = path.join(PACKAGE_ROOT, "upstream.json");
 const PACKAGE_JSON_PATH = path.join(PACKAGE_ROOT, "package.json");
 const CONSTANTS_PATH = path.join(PACKAGE_ROOT, "src", "upstream-versions.ts");
+const SUBMODULE_PATHS = {
+  libsidplayfp: "third_party/libsidplayfp",
+  libresidfp: "third_party/libresidfp",
+};
 const STABLE_REF = /^v?(\d+)\.(\d+)\.(\d+)$/;
 const SHA = /^[0-9a-f]{40}$/;
 
@@ -103,6 +115,75 @@ async function readMetadata() {
 
 async function readPackageJson() {
   return JSON.parse(await readFile(PACKAGE_JSON_PATH, "utf8"));
+}
+
+function git(args, cwd = PACKAGE_ROOT) {
+  try {
+    return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    const stderr = error?.stderr ? `: ${String(error.stderr).trim()}` : "";
+    throw new Error(`git ${args.join(" ")} (in ${cwd}) failed${stderr}`, { cause: error });
+  }
+}
+
+/**
+ * The commit the index records for a submodule, so a staged move counts before
+ * it is committed. Reading the index needs no checked-out submodule.
+ */
+function readGitlink(submodulePath) {
+  const entries = git(["ls-files", "-s", "--", submodulePath])
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => /^(\d+) ([0-9a-f]{40}) (\d)\t/.exec(line));
+  if (entries.length === 0) return { error: `${submodulePath} is not a submodule in the index` };
+  const [mode, commit, stage] = entries[0].slice(1);
+  if (entries.length > 1 || stage !== "0") return { error: `${submodulePath} has an unresolved merge conflict` };
+  if (mode !== "160000") return { error: `${submodulePath} is not a submodule (mode ${mode})` };
+  return { commit };
+}
+
+function submoduleProblems(metadata) {
+  if (!existsSync(path.join(PACKAGE_ROOT, ".git"))) return [];
+  const problems = [];
+  for (const [library, submodulePath] of Object.entries(SUBMODULE_PATHS)) {
+    let link;
+    try {
+      link = readGitlink(submodulePath);
+    } catch (error) {
+      problems.push(`cannot read ${submodulePath} from the git index: ${error.message}`);
+      continue;
+    }
+    const { commit, error } = link;
+    if (error) {
+      problems.push(error);
+    } else if (commit !== metadata[library].commit) {
+      problems.push(
+        `${submodulePath} is at ${commit} but upstream.json pins ${library} ${metadata[library].ref} at ` +
+          `${metadata[library].commit}; check out the pinned commit and git add ${submodulePath}, or change the pin ` +
+          "in upstream.json together with the submodule",
+      );
+    }
+  }
+  return problems;
+}
+
+/**
+ * Move the libsidplayfp submodule to the new pin and stage it.
+ *
+ * This is the one place that fetches, because `update` is already the command
+ * that talks to upstream.
+ */
+function moveLibsidplayfpSubmodule(commit) {
+  const submodulePath = SUBMODULE_PATHS.libsidplayfp;
+  const checkout = path.join(PACKAGE_ROOT, submodulePath);
+  if (!existsSync(path.join(PACKAGE_ROOT, ".git")) || !existsSync(path.join(checkout, ".git"))) {
+    process.stdout.write(`Note: ${submodulePath} is not checked out; move it to ${commit} before committing\n`);
+    return;
+  }
+  git(["fetch", "--tags", "origin"], checkout);
+  git(["checkout", commit], checkout);
+  git(["submodule", "update", "--init", "--recursive"], checkout);
+  git(["add", submodulePath]);
 }
 
 function readOption(name) {
@@ -231,6 +312,7 @@ async function update() {
   if (compareVersions(ref, metadata.libsidplayfp.ref) < 0) {
     throw new Error(`Refusing to move upstream backwards from ${metadata.libsidplayfp.ref} to ${ref}`);
   }
+  moveLibsidplayfpSubmodule(commit);
   metadata.libsidplayfp.ref = ref;
   metadata.libsidplayfp.commit = commit;
 
@@ -377,6 +459,8 @@ async function verify() {
       `${path.relative(PACKAGE_ROOT, CONSTANTS_PATH)} is stale; run: node scripts/upstream.mjs emit-constants`,
     );
   }
+
+  problems.push(...submoduleProblems(metadata));
 
   const published = readPublished();
   if (published.includes(version)) {
