@@ -259,6 +259,20 @@ steps over any number already used:
 
 The exported constants are always exact, whichever scheme is in force.
 
+## 🏗️ Building from source
+
+The two upstream sources the WebAssembly is compiled from are git submodules
+under `third_party/`, pinned at the commits in `upstream.json`. A recursive clone
+therefore holds everything needed to rebuild `dist/` without further downloads:
+
+```bash
+git clone --recurse-submodules https://github.com/chrisgleissner/libsidplayfp-wasm
+```
+
+`bun run build:wasm` builds both engines in Docker. On a machine that has the
+Emscripten toolchain but no Docker, `scripts/build-host.sh` runs the same build
+from the submodules; its header lists the required packages.
+
 ## ✅ How releases are verified
 
 An emulator can sound plausible while being subtly wrong, so correctness here is

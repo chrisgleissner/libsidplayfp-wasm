@@ -34,7 +34,7 @@ docker run \
     -v "${CACHE_DIR}:/opt/libsidplayfp-cache" \
     "${IMAGE_NAME}"
 
-# The emsdk image runs as root, so on Linux the artifacts land root-owned and the
+# The build image runs as root, so on Linux the artifacts land root-owned and the
 # host cannot overwrite them — `git checkout` of the committed dist/ included.
 # The owner is chosen by container-owner.sh: on a rootless daemon the invoking
 # user's numeric IDs would map to a subordinate host UID instead.

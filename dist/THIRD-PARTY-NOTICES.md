@@ -117,7 +117,7 @@ The generated `libsidplayfp.js` loaders contain Emscripten runtime code.
 * **Licence:** MIT, or the University of Illinois/NCSA Open Source License, at
   the recipient's option.
 * **Source:** <https://github.com/emscripten-core/emscripten>
-* **Version:** the `emscripten/emsdk` image tag pinned in `docker/Dockerfile`.
+* **Version:** the Debian `emscripten` package version pinned in `docker/Dockerfile`.
 
 ```
 Copyright (c) 2010-2014 Emscripten authors, see AUTHORS file.

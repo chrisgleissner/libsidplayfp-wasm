@@ -1,28 +1,28 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ -n "${EMSDK:-}" && -f "${EMSDK}/emsdk_env.sh" ]]; then
-    source "${EMSDK}/emsdk_env.sh" >/dev/null
-elif [[ -f /emsdk/emsdk_env.sh ]]; then
-  source /emsdk/emsdk_env.sh >/dev/null
-elif [[ -f /opt/emsdk/emsdk_env.sh ]]; then
-  source /opt/emsdk/emsdk_env.sh >/dev/null
-else
-    echo "emsdk environment script not found" >&2
+# Emscripten is Debian's package (see docker/Dockerfile), so emcc is on PATH.
+if ! command -v emcc >/dev/null 2>&1; then
+    echo "emcc not found: install Debian's emscripten package (docker/Dockerfile pins the version)" >&2
     exit 1
 fi
 
-BUILD_ROOT=/tmp/libsidplayfp
-RESIDFP_BUILD_ROOT=/tmp/libresidfp
-OUTPUT_ROOT=/dist
-CACHE_ROOT=/opt/libsidplayfp-cache
-CACHE_REPO="${CACHE_ROOT}/repo"
-RESIDFP_CACHE_REPO="${CACHE_ROOT}/residfp"
-UPSTREAM_SCRIPT=/opt/libsidplayfp-wasm/scripts/upstream.mjs
+# The defaults are the paths inside the Docker image. scripts/build-host.sh
+# overrides them to build on a machine that has Emscripten but no Docker, such as
+# a distribution's build server. The artifacts do not depend on these paths.
+PACKAGE_DIR="${LIBSIDPLAYFP_WASM_PACKAGE_DIR:-/opt/libsidplayfp-wasm}"
+SMOKE_SID="${LIBSIDPLAYFP_WASM_SMOKE_SID:-${PACKAGE_DIR}/test-tone-c4.sid}"
+BUILD_ROOT="${LIBSIDPLAYFP_WASM_WORK_DIR:-/tmp}/libsidplayfp"
+RESIDFP_BUILD_ROOT="${LIBSIDPLAYFP_WASM_WORK_DIR:-/tmp}/libresidfp"
+OUTPUT_ROOT="${LIBSIDPLAYFP_WASM_OUTPUT_DIR:-/dist}"
+CACHE_ROOT="${LIBSIDPLAYFP_WASM_CACHE_DIR:-/opt/libsidplayfp-cache}"
+CACHE_REPO="${LIBSIDPLAYFP_WASM_LIBSIDPLAYFP_REPO:-${CACHE_ROOT}/repo}"
+RESIDFP_CACHE_REPO="${LIBSIDPLAYFP_WASM_LIBRESIDFP_REPO:-${CACHE_ROOT}/residfp}"
+UPSTREAM_SCRIPT="${PACKAGE_DIR}/scripts/upstream.mjs"
 
 # Where the cross-compiled libresidfp is installed so that libsidplayfp's
 # `PKG_CHECK_MODULES([RESIDFP], ...)` can find it during emconfigure.
-SYSROOT_PREFIX=/opt/wasm-sysroot
+SYSROOT_PREFIX="${LIBSIDPLAYFP_WASM_SYSROOT_DIR:-/opt/wasm-sysroot}"
 
 rm -rf "${BUILD_ROOT}" "${RESIDFP_BUILD_ROOT}"
 mkdir -p "${BUILD_ROOT}" "${RESIDFP_BUILD_ROOT}" "${OUTPUT_ROOT}" "${CACHE_ROOT}" "${SYSROOT_PREFIX}"
@@ -32,7 +32,9 @@ mkdir -p "${BUILD_ROOT}" "${RESIDFP_BUILD_ROOT}" "${OUTPUT_ROOT}" "${CACHE_ROOT}
 # root, and git then refuses to touch them ("detected dubious ownership",
 # exit 128). The container is ephemeral, single-purpose, and the only thing in
 # it is source we pinned, so trusting its own filesystem is not a concession.
-git config --global --add safe.directory '*'
+# Scoped to this process through the environment, so a host build does not
+# change the user's global git configuration.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0='*'
 
 GIT_URL="https://github.com/libsidplayfp/libsidplayfp"
 RESIDFP_GIT_URL="https://github.com/libsidplayfp/libresidfp"
@@ -86,14 +88,18 @@ echo "SID engine: ${SID_ENGINE}"
 
 sync_repo() {
     local url="$1" dest="$2" ref="$3" expected_commit="${4:-}"
-    if [[ ! -d "${dest}/.git" ]]; then
+    if [[ ! -e "${dest}/.git" ]]; then
         git clone --recurse-submodules "${url}" "${dest}"
+    elif [[ -n "${expected_commit}" ]] && git -C "${dest}" cat-file -e "${expected_commit}^{commit}" 2>/dev/null; then
+        # A supplied checkout that already holds the pinned commit (for example
+        # one prepared by a distribution's build server) needs no network: the pinned commit is checked out below.
+        echo "using ${dest}: it already contains ${expected_commit}"
     else
         # --force so a retagged upstream release still lands here rather than
         # leaving a stale cached tag that quietly builds the wrong source.
         git -C "${dest}" fetch --tags --force origin
     fi
-    git -C "${dest}" checkout --force "${ref}"
+    git -C "${dest}" checkout --force "${expected_commit:-${ref}}"
     git -C "${dest}" submodule update --init --recursive
 
     local actual
@@ -122,12 +128,14 @@ sync_repo() {
 sync_repo "${RESIDFP_GIT_URL}" "${RESIDFP_CACHE_REPO}" "${LIBRESIDFP_REF}" "${LIBRESIDFP_COMMIT}"
 echo "libresidfp pinned at ${LIBRESIDFP_REF} ($(git -C "${RESIDFP_CACHE_REPO}" rev-parse --short HEAD))"
 
-rsync -a --delete "${RESIDFP_CACHE_REPO}/" "${RESIDFP_BUILD_ROOT}/"
+# The copies exclude .git: in a submodule checkout it is a file pointing into the
+# superproject, which does not exist beside the copy. The build reads sources only.
+rsync -a --delete --exclude=.git "${RESIDFP_CACHE_REPO}/" "${RESIDFP_BUILD_ROOT}/"
 cd "${RESIDFP_BUILD_ROOT}"
 
 # reSIDfp builds its filter tables on helper threads. Since libsidplayfp v3.x
 # those sources live in libresidfp, so the guard has to be applied here too.
-python3 /opt/libsidplayfp-wasm/scripts/apply-thread-guards.py "${RESIDFP_BUILD_ROOT}"
+python3 ${PACKAGE_DIR}/scripts/apply-thread-guards.py "${RESIDFP_BUILD_ROOT}"
 
 # Diagnostic knob: e.g. SIDFLOW_EXTRA_FLAGS="-fsanitize=address" instruments the
 # whole stack so an out-of-bounds access inside the emulation is reported with a
@@ -197,15 +205,13 @@ echo "pkg-config sees libresidfp $(pkg-config --modversion libresidfp)"
 sync_repo "${GIT_URL}" "${CACHE_REPO}" "${LIBSIDPLAYFP_REF}" "${LIBSIDPLAYFP_COMMIT}"
 echo "libsidplayfp upstream pinned at ${LIBSIDPLAYFP_REF} ($(git -C "${CACHE_REPO}" rev-parse --short HEAD))"
 
-rsync -a --delete "${CACHE_REPO}/" "${BUILD_ROOT}/"
+rsync -a --delete --exclude=.git "${CACHE_REPO}/" "${BUILD_ROOT}/"
 
 cd "${BUILD_ROOT}"
 
-git submodule update --init --recursive
-
-python3 /opt/libsidplayfp-wasm/scripts/apply-thread-guards.py "${BUILD_ROOT}"
-python3 /opt/libsidplayfp-wasm/scripts/apply-sid-write-hook.py "${BUILD_ROOT}"
-python3 /opt/libsidplayfp-wasm/scripts/apply-sidlite-buffer-guards.py "${BUILD_ROOT}"
+python3 ${PACKAGE_DIR}/scripts/apply-thread-guards.py "${BUILD_ROOT}"
+python3 ${PACKAGE_DIR}/scripts/apply-sid-write-hook.py "${BUILD_ROOT}"
+python3 ${PACKAGE_DIR}/scripts/apply-sidlite-buffer-guards.py "${BUILD_ROOT}"
 
 if grep -q 'AC_MSG_ERROR("pthreads not found")' configure.ac; then
     sed -i 's/AX_PTHREAD(\[\], \[AC_MSG_ERROR("pthreads not found")\])/AX_PTHREAD([], [])/' configure.ac
@@ -236,9 +242,9 @@ echo "HAVE_RESIDFP is defined; libsidplayfp will build the reSIDfp builder"
 
 emmake make -j"$(nproc)"
 
-cp /opt/libsidplayfp-wasm/src/bindings/bindings.cpp "${BUILD_ROOT}/"
+cp ${PACKAGE_DIR}/src/bindings/bindings.cpp "${BUILD_ROOT}/"
 
-PACKAGE_VERSION="$(node -p "require('/opt/libsidplayfp-wasm/package.json').version")"
+PACKAGE_VERSION="$(node -p "require('${PACKAGE_DIR}/package.json').version")"
 
 # Emscripten turns assertions off at -O3 for a reason: they cost a check on
 # every runtime call. LIBSIDPLAYFP_WASM_DEBUG=1 selects the diagnostic build
@@ -324,9 +330,9 @@ link_engine() {
     # A strings check proves what was linked, not that it works. reSIDfp's
     # filter-table threads can throw at load time in exactly this configuration,
     # producing an artifact that passes every static check and emits no samples.
-    node /opt/libsidplayfp-wasm/scripts/smoke-render.mjs "${output_root}" /opt/libsidplayfp-wasm/test-tone-c4.sid
+    node ${PACKAGE_DIR}/scripts/smoke-render.mjs "${output_root}" ${SMOKE_SID}
 
-    cp /opt/libsidplayfp-wasm/src/libsidplayfp.d.ts "${output_root}/libsidplayfp.d.ts"
+    cp ${PACKAGE_DIR}/src/libsidplayfp.d.ts "${output_root}/libsidplayfp.d.ts"
 
     # The secondary engine sits inside the primary artifact's own directory, in
     # the same npm package, under the same licence, built from the same commits.
@@ -343,8 +349,8 @@ link_engine() {
     # The GPL text that governs the binary, alongside the notices for the
     # third-party components compiled into it and the changes made to upstream.
     cp COPYING "${output_root}/LICENSE"
-    cp /opt/libsidplayfp-wasm/THIRD-PARTY-NOTICES.md "${output_root}/THIRD-PARTY-NOTICES.md"
-    cp /opt/libsidplayfp-wasm/MODIFICATIONS.md "${output_root}/MODIFICATIONS.md"
+    cp ${PACKAGE_DIR}/THIRD-PARTY-NOTICES.md "${output_root}/THIRD-PARTY-NOTICES.md"
+    cp ${PACKAGE_DIR}/MODIFICATIONS.md "${output_root}/MODIFICATIONS.md"
 
     # Record exactly which upstream commits this binary was built from, beside
     # the binary itself, so the corresponding source is identifiable from the
@@ -360,7 +366,7 @@ writeFileSync(target, `${JSON.stringify({
   libresidfp: upstream.libresidfp,
   note: "Complete corresponding source: see THIRD-PARTY-NOTICES.md.",
 }, null, 2)}\n`);
-' "${output_root}/UPSTREAM.json" /opt/libsidplayfp-wasm/upstream.json "${PACKAGE_VERSION}"
+' "${output_root}/UPSTREAM.json" ${PACKAGE_DIR}/upstream.json "${PACKAGE_VERSION}"
 
     # The artifact's package metadata, type surface and README come from
     # checked-in files, so the public contract is reviewed alongside bindings.cpp
@@ -385,7 +391,7 @@ writeFileSync(target, `${JSON.stringify({
 }, null, 2)}\n`);
 ' "${output_root}/package.json" "${PACKAGE_VERSION}"
 
-    cp /opt/libsidplayfp-wasm/src/bindings/ARTIFACT.md "${output_root}/README.md"
+    cp ${PACKAGE_DIR}/src/bindings/ARTIFACT.md "${output_root}/README.md"
 }
 
 if [[ "${SID_ENGINE}" == "both" ]]; then

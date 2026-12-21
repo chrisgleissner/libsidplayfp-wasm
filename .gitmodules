@@ -1,0 +1,6 @@
+[submodule "third_party/libsidplayfp"]
+	path = third_party/libsidplayfp
+	url = https://github.com/libsidplayfp/libsidplayfp
+[submodule "third_party/libresidfp"]
+	path = third_party/libresidfp
+	url = https://github.com/libsidplayfp/libresidfp

@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+          submodules: recursive
 
       - uses: oven-sh/setup-bun@v2
         with:
@@ -67,7 +68,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
-          git add upstream.json package.json bun.lock src/upstream-versions.ts
+          git add upstream.json package.json bun.lock src/upstream-versions.ts third_party/libsidplayfp
           git commit -m "chore: update libsidplayfp to ${TAG}"
           git push --force-with-lease origin "$BRANCH"
           if gh pr view "$BRANCH" --json url --jq .url >/dev/null 2>&1; then

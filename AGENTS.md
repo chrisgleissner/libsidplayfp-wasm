@@ -27,6 +27,11 @@ WebAssembly distribution of libsidplayfp.
   release tags, immutable commits, and the versioning mode. Do not edit Docker
   defaults to advance a version. The build verifies that each pinned tag still
   resolves to its pinned commit and aborts if it does not.
+- `third_party/libsidplayfp` and `third_party/libresidfp` are git submodules at
+  the commits in `upstream.json`. `scripts/upstream.mjs update` moves the
+  libsidplayfp submodule together with the pin, and `verify` fails when either
+  gitlink differs from `upstream.json`. A libresidfp bump must move both by hand.
+  Neither is in the npm package: `files` in `package.json` is a whitelist.
 - Never hand-edit `package.json`'s version. Every version decision belongs to
   `scripts/upstream.mjs`: `update` for an upstream bump, `bump` for a
   downstream-only fix, `adopt-mirror` to leave the 0.x line. `verify` runs in CI
