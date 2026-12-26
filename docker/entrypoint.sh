@@ -212,6 +212,7 @@ cd "${BUILD_ROOT}"
 python3 ${PACKAGE_DIR}/scripts/apply-thread-guards.py "${BUILD_ROOT}"
 python3 ${PACKAGE_DIR}/scripts/apply-sid-write-hook.py "${BUILD_ROOT}"
 python3 ${PACKAGE_DIR}/scripts/apply-sidlite-buffer-guards.py "${BUILD_ROOT}"
+python3 ${PACKAGE_DIR}/scripts/apply-opl-clock-guards.py "${BUILD_ROOT}"
 
 if grep -q 'AC_MSG_ERROR("pthreads not found")' configure.ac; then
     sed -i 's/AX_PTHREAD(\[\], \[AC_MSG_ERROR("pthreads not found")\])/AX_PTHREAD([], [])/' configure.ac

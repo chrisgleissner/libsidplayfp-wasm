@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Exercise every pathological SID selected from the complete HVSC #85 cache.
+ * Exercise every pathological SID selected from the complete HVSC #86 cache.
  *
  * This is intentionally a release gate rather than a fast unit test. The
  * native parity workflow runs it for both engines; this health pass makes sure

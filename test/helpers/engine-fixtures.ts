@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { CHANNELS, SAMPLE_RATE } from "../../scripts/engine-metrics.mjs";
-import { ensureHvsc85Fixtures } from "../../scripts/hvsc-fixtures.mjs";
+import { ensureHvscFixtures } from "../../scripts/hvsc-fixtures.mjs";
 import { ensureSystemRoms } from "../../scripts/system-roms.mjs";
 import type { LibsidplayfpWasmModule } from "../../src/index.js";
 
@@ -26,7 +26,7 @@ export const CHUNK_CYCLES = 100000;
  * sourced from the same manifest means local, CI, and release runs cannot drift
  * onto a different tune population.
  */
-const cachedFixtures = await ensureHvsc85Fixtures();
+const cachedFixtures = await ensureHvscFixtures();
 const systemRoms = await ensureSystemRoms();
 
 type CachedFixture = (typeof cachedFixtures.representative)[number];
@@ -158,7 +158,7 @@ export const FIXTURE_CASES: EngineFixtureCase[] = [
   };
 });
 
-/** Every pathological case selected from the complete HVSC #85 cache. */
+/** Every pathological case selected from the complete HVSC #86 cache. */
 export const EDGE_FIXTURES = toEngineFixtures(cachedFixtures.edge);
 
 /**

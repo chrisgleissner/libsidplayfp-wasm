@@ -34,7 +34,7 @@ runs:
         path: |
           .cache/upstream
           .cache/native-reference
-          .cache/hvsc-85
+          .cache/hvsc-86
           .cache/vice-c64-roms
         key: >-
           ${{ inputs.cache-key-prefix }}-${{ runner.os }}-${{

@@ -28,7 +28,7 @@ export interface LoadLibsidplayfpOptions extends SidPlayerContextOptions {
 }
 export declare function resolveSidEngine(engine?: SidEngine): SidEngine;
 export declare function loadLibsidplayfp(options?: LoadLibsidplayfpOptions): Promise<LibsidplayfpWasmModule>;
-export type { C64Model, CiaModel, CombinedWaveforms, EmulationConfig, EngineInfo, FilterConfig, LibsidplayfpWasmModule, ResolvedEmulationConfig, SamplingMethod, SidModel, SidPlayerContext, SidPlayerContextOptions, SidTuneInfo, TuneClock, TuneCompatibility, TuneSidModel } from "./libsidplayfp.js";
+export type { C64Model, CiaModel, Caps6581, CombinedWaveforms, OplModel, PanLayout, PanMode, SidPan, EmulationConfig, EngineInfo, FilterConfig, LibsidplayfpWasmModule, ResolvedEmulationConfig, SamplingMethod, SidModel, SidPlayerContext, SidPlayerContextOptions, SidTuneInfo, TuneClock, TuneCompatibility, TuneSidModel } from "./libsidplayfp.js";
 export { SidAudioEngine } from "./player.js";
 export type { SidWriteTrace } from "./player.js";
 /**

@@ -73,20 +73,43 @@ investigate suspected floating-point divergence from a native build.
 
 ---
 
-## 5. SIDLite sample buffer capacity
+## 5. SID sample buffer capacity
 
 * **Applied by:** `scripts/apply-sidlite-buffer-guards.py` in both the WASM and
   native reference builds.
-* **Changed files:** `sidlite-emu.h`, `sidlite-emu.cpp`, `simpleMixer.h` and
-  `player.cpp` in libsidplayfp.
-* **Date of change:** 2026-10-20.
+* **Changed files:** `sidlite-emu.h`, `sidlite-emu.cpp`, `residfp-emu.h`,
+  `residfp-emu.cpp`, `simpleMixer.h` and `player.cpp` in libsidplayfp.
+* **Date of change:** 2026-10-20 for SIDLite, 2026-12-26 for reSIDfp.
 
-The original 20 ms SIDLite allocation can overflow because `Player::play`
+The original 20 ms allocation of either engine can overflow because `Player::play`
 counts scheduler events rather than elapsed PHI1 cycles. The guard grows the
 allocation before each SID clock, including clocks triggered by reads/writes,
 preserves pending samples, and refreshes the mixer's pointers before mixing.
 It does not discard audio, alter scheduler steps or substitute a smaller pull.
-See issue #14 for the real-input ASAN reproduction and diagnostic controls.
+See issue #14 for the real-input ASAN reproduction and diagnostic controls. For
+reSIDfp, HVSC's `MUSICIANS/M/Mitch_and_Dane/Dane/Fever.sid` at 48 kHz writes past
+the end of the unguarded buffer in an AddressSanitizer build.
+
+## 6. FM chip clock and sample buffer
+
+* **Applied by:** `scripts/apply-opl-clock-guards.py` in both the WASM and
+  native reference builds.
+* **Changed files:** `oplemu.h`, `c64/c64.cpp`, `simpleMixer.h` and `player.cpp`
+  in libsidplayfp.
+* **Date of change:** 2026-12-26.
+
+libsidplayfp 3.3.0 rounds the FM chip's sample count up on every register access
+and adds the rounding error where it should subtract it, so the chip runs fast
+and fills its fixed 20 ms buffer beyond the end. `c64::reset` leaves the chip
+out, so its clock runs backwards when a tune starts again, and its sample rate is
+set before the tune's PAL or NTSC clock is chosen. The change rounds down, brings
+the chip to exactly the SIDs' sample count at the end of each `play` call, grows
+the buffer on demand, resets the chip with the C64 and sets its rate after the
+clock is known. Tunes without the FM chip are not affected.
+
+An AddressSanitizer build of 3.3.0 without the change overflows the buffer in 17
+of HVSC #86's 19 files whose name marks them as FM tunes; with the change it
+overflows in none.
 
 ## Additions rather than modifications
 

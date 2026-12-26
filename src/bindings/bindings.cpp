@@ -201,6 +201,37 @@ namespace
         {"STRONG", SidConfig::STRONG},
     };
 
+    constexpr std::pair<const char *, SidConfig::sid_caps_t> kCaps6581[] = {
+        {"2200PF", SidConfig::C2200PF},
+        {"470PF", SidConfig::C470PF},
+        {"330PF", SidConfig::C330PF},
+    };
+
+    constexpr std::pair<const char *, SidConfig::opl_model_t> kOplModels[] = {
+        {"YM3526", SidConfig::YM3526},
+        {"YM3812", SidConfig::YM3812},
+    };
+
+    constexpr std::pair<const char *, SidTuneInfo::pan_t> kPans[] = {
+        {"CENTER", SidTuneInfo::PAN_CENTER},
+        {"LEFT", SidTuneInfo::PAN_LEFT},
+        {"RIGHT", SidTuneInfo::PAN_RIGHT},
+    };
+
+    constexpr std::pair<const char *, SidTuneInfo::panlayout_t> kPanLayouts[] = {
+        {"STANDARD", SidTuneInfo::PANLAYOUT_STANDARD},
+        {"LCR", SidTuneInfo::PANLAYOUT_LCR},
+        {"CENTERFIRST", SidTuneInfo::PANLAYOUT_CENTERFIRST},
+        {"CENTERED", SidTuneInfo::PANLAYOUT_CENTERED},
+    };
+
+    constexpr std::pair<const char *, SidTuneInfo::panmode_t> kPanModes[] = {
+        {"DIRECT", SidTuneInfo::PANMODE_DIRECT},
+        {"REVERSE", SidTuneInfo::PANMODE_REVERSE},
+        {"GROUP", SidTuneInfo::PANMODE_GROUP},
+        {"SPREAD", SidTuneInfo::PANMODE_SPREAD},
+    };
+
     constexpr std::pair<const char *, SidTuneInfo::clock_t> kTuneClocks[] = {
         {"UNKNOWN", SidTuneInfo::CLOCK_UNKNOWN},
         {"PAL", SidTuneInfo::CLOCK_PAL},
@@ -416,7 +447,8 @@ public:
         if (!readEnum(options, "c64Model", kC64Models, candidate.defaultC64Model, error) ||
             !readEnum(options, "sidModel", kSidModels, candidate.defaultSidModel, error) ||
             !readEnum(options, "ciaModel", kCiaModels, candidate.ciaModel, error) ||
-            !readEnum(options, "samplingMethod", kSamplingMethods, candidate.samplingMethod, error))
+            !readEnum(options, "samplingMethod", kSamplingMethods, candidate.samplingMethod, error) ||
+            !readEnum(options, "oplModel", kOplModels, candidate.oplModel, error))
         {
             lastError = error;
             return false;
@@ -425,6 +457,7 @@ public:
         if (hasKey(options, "forceC64Model")) candidate.forceC64Model = options["forceC64Model"].as<bool>();
         if (hasKey(options, "forceSidModel")) candidate.forceSidModel = options["forceSidModel"].as<bool>();
         if (hasKey(options, "digiBoost")) candidate.digiBoost = options["digiBoost"].as<bool>();
+        if (hasKey(options, "forceOpl")) candidate.forceOpl = options["forceOpl"].as<bool>();
 
         if (hasKey(options, "frequency"))
         {
@@ -495,6 +528,8 @@ public:
         obj.set("ciaModel", std::string(enumName(kCiaModels, emulationConfig.ciaModel)));
         obj.set("samplingMethod", std::string(enumName(kSamplingMethods, emulationConfig.samplingMethod)));
         obj.set("digiBoost", emulationConfig.digiBoost);
+        obj.set("oplModel", std::string(enumName(kOplModels, emulationConfig.oplModel)));
+        obj.set("forceOpl", emulationConfig.forceOpl);
         obj.set("powerOnDelay", static_cast<double>(emulationConfig.powerOnDelay));
         obj.set("secondSidAddress", static_cast<double>(emulationConfig.secondSidAddress));
         obj.set("thirdSidAddress", static_cast<double>(emulationConfig.thirdSidAddress));
@@ -509,7 +544,7 @@ public:
      * to apply them.
      *
      * Scope differs per knob, and reSIDfp does not say so at its own API.
-     * `filter6581Range` and `old6581Caps` reach `FilterModelConfig6581` — a
+     * `filter6581Range`, `caps6581` and `old6581Caps` reach `FilterModelConfig6581` — a
      * singleton — through static methods, so they apply to every SID instance
      * in this WASM module, including ones already created. The rest are set on
      * this builder's own chips.
@@ -573,7 +608,32 @@ public:
         }
         if (hasKey(options, "old6581Caps"))
         {
-            residfp->enableOld6581caps(options["old6581Caps"].as<bool>());
+            residfp->set6581caps(options["old6581Caps"].as<bool>() ? SidConfig::C2200PF : SidConfig::C470PF);
+        }
+        if (hasKey(options, "caps6581"))
+        {
+            SidConfig::sid_caps_t caps = SidConfig::C470PF;
+            std::string error;
+            if (!readEnum(options, "caps6581", kCaps6581, caps, error))
+            {
+                lastError = error;
+                return false;
+            }
+            residfp->set6581caps(caps);
+        }
+        if (hasKey(options, "strongPulseSaw6581"))
+        {
+            residfp->enableStrongPS(options["strongPulseSaw6581"].as<bool>());
+        }
+        if (hasKey(options, "noiseLevel"))
+        {
+            const double level = options["noiseLevel"].as<double>();
+            if (!(level >= 0 && level <= 8) || level != static_cast<int>(level))
+            {
+                lastError = "noiseLevel must be a whole number within 0..8";
+                return false;
+            }
+            residfp->setNoiseLevel(static_cast<int>(level));
         }
         if (hasKey(options, "combinedWaveforms"))
         {
@@ -1004,14 +1064,22 @@ public:
 
         emscripten::val chipBases = emscripten::val::array();
         emscripten::val chipModels = emscripten::val::array();
+        emscripten::val chipPanning = emscripten::val::array();
         for (int i = 0; i < sidChips; ++i)
         {
             const unsigned int index = static_cast<unsigned int>(i);
             chipBases.set(i, info->sidChipBase(index));
             chipModels.set(i, std::string(enumName(kTuneSidModels, info->sidModel(index))));
+            chipPanning.set(i, std::string(enumName(kPans, info->sidPanning(index))));
         }
         obj.set("sidChipBases", chipBases);
         obj.set("sidModels", chipModels);
+        obj.set("hasPanning", info->hasPanning());
+        obj.set("panLayout", std::string(enumName(kPanLayouts, info->panLayout())));
+        obj.set("panMode", std::string(enumName(kPanModes, info->panMode())));
+        obj.set("sidPanning", chipPanning);
+        obj.set("fmOpl", info->fmOpl());
+        obj.set("songLengthMs", static_cast<double>(info->songLength(info->currentSong())));
 
         emscripten::val infoStrings = emscripten::val::array();
         const unsigned int infoCount = info->numberOfInfoStrings();
@@ -1064,6 +1132,7 @@ public:
         const unsigned int sidCount = info.numberOfSIDs();
         obj.set("sidChips", sidCount);
         obj.set("installedSids", player.installedSIDs());
+        obj.set("installedOpl", player.installedOpl());
 
         emscripten::val chipModels = emscripten::val::array();
         for (unsigned int i = 0; i < sidCount; ++i)

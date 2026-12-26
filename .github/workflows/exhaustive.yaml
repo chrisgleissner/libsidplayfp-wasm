@@ -1,12 +1,12 @@
 name: Exhaustive HVSC sweep
 
-# Every HVSC #85 edge case rendered through both engines, and every one of them
+# Every HVSC #86 edge case rendered through both engines, and every one of them
 # compared sample-for-sample against a native build of libsidplayfp at the same
 # pinned commits.
 #
 # This does not gate a release. It used to, and it cost about 53 minutes of every
 # one — a wide net for a narrow catch, because a release usually changes
-# TypeScript, and re-rendering 1,678 tunes cannot tell you anything new about
+# TypeScript, and re-rendering 1,757 tunes cannot tell you anything new about
 # bytes that did not move. The curated fixtures in `Verify` isolate the same
 # behaviours deliberately and in about a minute.
 #
@@ -43,7 +43,7 @@ concurrency:
 
 jobs:
   sweep:
-    name: Every HVSC #85 edge case, both engines, against native
+    name: "Every HVSC #86 edge case, both engines, against native"
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -55,7 +55,7 @@ jobs:
         with:
           cache-key-prefix: exhaustive
 
-      - name: Sweep every HVSC #85 edge case with both WASM engines
+      - name: Sweep every HVSC #86 edge case with both WASM engines
         run: bun run test:edge
 
       - name: Compare every edge case with native libsidplayfp

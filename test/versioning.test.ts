@@ -33,6 +33,25 @@ function run(args: string[]): { code: number; out: string; err: string } {
   }
 }
 
+describe("libresidfp releases", () => {
+  const upstream = JSON.parse(readFileSync(path.join(ROOT, "upstream.json"), "utf8"));
+  const pinned = ["status", "--ref", upstream.libsidplayfp.ref, "--commit", upstream.libsidplayfp.commit];
+
+  it("proposes an update when only libresidfp has a newer release", () => {
+    const { code, out } = run([...pinned, "--residfp-ref", "v99.0.0", "--residfp-commit", "a".repeat(40)]);
+    expect(code).toBe(0);
+    expect(out).toContain("update=true");
+    expect(out).toContain("candidate_residfp_ref=v99.0.0");
+  });
+
+  it("proposes nothing while both pins are current and refuses a moved tag", () => {
+    const { ref, commit } = upstream.libresidfp;
+    expect(run([...pinned, "--residfp-ref", ref, "--residfp-commit", commit]).out).toContain("update=false");
+    expect(run([...pinned, "--residfp-ref", ref, "--residfp-commit", "b".repeat(40)]).err).toContain("mutable");
+    expect(run([...pinned, "--residfp-ref", ref]).err).toContain("belong together");
+  });
+});
+
 describe("registry lookup", () => {
   it("reads a version list", () => {
     const { code, out } = run(["verify", "--published", '["0.0.1"]']);

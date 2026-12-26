@@ -2,9 +2,8 @@
 /**
  * Materialise the real-SID test corpus once, then select it deterministically.
  *
- * HVSC's Update #85 archive contains only the delta from #84. The complete #85
- * archive is the result of applying that update and is therefore the only
- * archive capable of reproducing SIDFlow's full edge-case selection. It is not
+ * An HVSC update archive contains only the delta from the release before it. Only
+ * the complete archive reproduces the full edge-case selection. It is not
  * committed or published in this package.
  */
 
@@ -30,13 +29,14 @@ const execFileAsync = promisify(execFile);
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 export const PACKAGE_ROOT = path.resolve(SCRIPT_DIR, "..");
 
-export const HVSC_85_ARCHIVE_URL = "https://hvsc.brona.dk/HVSC/HVSC_85-all-of-them.7z";
-export const HVSC_85_ARCHIVE_SHA256 = "f770339229446df1b8e037938fb70f3f4c953cb4a6eeef7ce357f05ca2c73225";
-export const HVSC_85_FILE_COUNT = 61_157;
+export const HVSC_VERSION = 86;
+export const HVSC_ARCHIVE_URL = `https://hvsc.brona.dk/HVSC/HVSC_${HVSC_VERSION}-all-of-them.7z`;
+export const HVSC_ARCHIVE_SHA256 = "991349f795cd59fe01240d131446f723cd9af613faee95ed2748de84b1286700";
+export const HVSC_FILE_COUNT = 61_722;
 export const EDGE_SAMPLE_SIZE = 400;
 
 function cacheDirFromEnvironment() {
-  return process.env.LIBSIDPLAYFP_WASM_HVSC_CACHE?.trim() || path.join(PACKAGE_ROOT, ".cache", "hvsc-85");
+  return process.env.LIBSIDPLAYFP_WASM_HVSC_CACHE?.trim() || path.join(PACKAGE_ROOT, ".cache", `hvsc-${HVSC_VERSION}`);
 }
 
 async function exists(file) {
@@ -89,7 +89,7 @@ async function withLock(lockPath, operation) {
 }
 
 async function downloadArchive(destination, fetchImpl) {
-  const response = await fetchImpl(HVSC_85_ARCHIVE_URL, {
+  const response = await fetchImpl(HVSC_ARCHIVE_URL, {
     headers: { "User-Agent": "libsidplayfp-wasm-test-fixtures/3.0.2" },
   });
   if (!response.ok) {
@@ -128,7 +128,7 @@ export function parseSidHeader(bytes) {
   if (magic !== "PSID" && magic !== "RSID") return null;
 
   const version = readWord(bytes, 0x04);
-  if (version < 1 || version > 4) return null;
+  if (version < 1 || version > 5) return null;
   const requiredLength = version >= 2 ? 0x7c : 0x76;
   if (bytes.length < requiredLength) return null;
 
@@ -142,6 +142,8 @@ export function parseSidHeader(bytes) {
   const flags = version >= 2 ? readWord(bytes, 0x76) : 0;
   const secondSid = version >= 3 ? bytes[0x7a] : 0;
   const thirdSid = version >= 4 ? bytes[0x7b] : 0;
+  // Version 5 stores the number of chips in the low nibble of $7A instead of an address.
+  const chips = version === 5 ? Math.max(1, secondSid & 0x0f) : 1 + Number(secondSid !== 0) + Number(thirdSid !== 0);
 
   return {
     format: magic,
@@ -149,7 +151,8 @@ export function parseSidHeader(bytes) {
     songs,
     initAddress: readWord(bytes, 0x0a),
     playAddress: readWord(bytes, 0x0c),
-    chips: 1 + Number(secondSid !== 0) + Number(thirdSid !== 0),
+    chips,
+    fmOpl: version === 5 && (flags & 0x0800) !== 0,
     isRsidBasic: magic === "RSID" && (flags & 0x02) !== 0,
   };
 }
@@ -188,6 +191,7 @@ function addUnique(target, entries) {
 export function selectEdgeCorpus(entries) {
   const selected = new Map();
   addUnique(selected, entries.filter((entry) => entry.header.chips >= 2));
+  addUnique(selected, entries.filter((entry) => entry.header.version >= 5));
   addUnique(selected, entries.filter((entry) => entry.header.isRsidBasic));
   addUnique(selected, entries.filter((entry) => entry.header.songs >= 32));
   addUnique(selected, evenlySelect(entries.filter((entry) => entry.header.format === "RSID"), EDGE_SAMPLE_SIZE));
@@ -220,16 +224,16 @@ async function buildManifest(c64MusicRoot, manifestPath) {
     if (header) parsed.push({ ...file, header });
   }
 
-  if (parsed.length !== HVSC_85_FILE_COUNT) {
-    throw new Error(`Expected ${HVSC_85_FILE_COUNT} valid HVSC 85 SID files, found ${parsed.length}`);
+  if (parsed.length !== HVSC_FILE_COUNT) {
+    throw new Error(`Expected ${HVSC_FILE_COUNT} valid HVSC ${HVSC_VERSION} SID files, found ${parsed.length}`);
   }
 
   const edge = selectEdgeCorpus(parsed);
   const representative = selectRepresentativeCorpus(parsed);
   const manifest = {
-    hvscVersion: 85,
-    archiveSha256: HVSC_85_ARCHIVE_SHA256,
-    source: HVSC_85_ARCHIVE_URL,
+    hvscVersion: HVSC_VERSION,
+    archiveSha256: HVSC_ARCHIVE_SHA256,
+    source: HVSC_ARCHIVE_URL,
     corpus: countTraits(parsed),
     edge: edge.map((entry) => ({ relativePath: entry.relativePath, header: entry.header })),
     representative: representative.map((entry) => ({ relativePath: entry.relativePath, header: entry.header })),
@@ -242,29 +246,29 @@ async function readOrBuildManifest(c64MusicRoot, cacheDir) {
   const manifestPath = path.join(cacheDir, "corpus-manifest.json");
   if (await exists(manifestPath)) {
     const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-    if (manifest?.hvscVersion === 85 && manifest?.archiveSha256 === HVSC_85_ARCHIVE_SHA256) return manifest;
+    if (manifest?.hvscVersion === HVSC_VERSION && manifest?.archiveSha256 === HVSC_ARCHIVE_SHA256) return manifest;
   }
   return await buildManifest(c64MusicRoot, manifestPath);
 }
 
-export async function ensureHvsc85Fixtures(options = {}) {
+export async function ensureHvscFixtures(options = {}) {
   const cacheDir = options.cacheDir ?? cacheDirFromEnvironment();
   const fetchImpl = options.fetchImpl ?? fetch;
-  const archivePath = path.join(cacheDir, "HVSC_85-all-of-them.7z");
+  const archivePath = path.join(cacheDir, `HVSC_${HVSC_VERSION}-all-of-them.7z`);
   const c64MusicRoot = path.join(cacheDir, "C64Music");
   await mkdir(cacheDir, { recursive: true });
 
   const manifest = await withLock(path.join(cacheDir, ".download.lock"), async () => {
     if (!(await exists(c64MusicRoot))) {
-      const archiveIsValid = (await exists(archivePath)) && (await sha256(archivePath)) === HVSC_85_ARCHIVE_SHA256;
+      const archiveIsValid = (await exists(archivePath)) && (await sha256(archivePath)) === HVSC_ARCHIVE_SHA256;
       if (!archiveIsValid) {
         await rm(archivePath, { force: true });
         const temporaryArchive = `${archivePath}.${process.pid}.download`;
         try {
           await downloadArchive(temporaryArchive, fetchImpl);
           const digest = await sha256(temporaryArchive);
-          if (digest !== HVSC_85_ARCHIVE_SHA256) {
-            throw new Error(`HVSC archive SHA-256 mismatch: expected ${HVSC_85_ARCHIVE_SHA256}, got ${digest}`);
+          if (digest !== HVSC_ARCHIVE_SHA256) {
+            throw new Error(`HVSC archive SHA-256 mismatch: expected ${HVSC_ARCHIVE_SHA256}, got ${digest}`);
           }
           await rename(temporaryArchive, archivePath);
         } finally {
@@ -292,8 +296,8 @@ async function main() {
   if (command !== "ensure" && command !== "show") {
     throw new Error(`Usage: hvsc-fixtures.mjs [ensure|show]`);
   }
-  const fixtures = await ensureHvsc85Fixtures();
-  console.log(`HVSC 85 cache: ${fixtures.cacheDir}`);
+  const fixtures = await ensureHvscFixtures();
+  console.log(`HVSC ${HVSC_VERSION} cache: ${fixtures.cacheDir}`);
   console.log(`SID files: ${fixtures.manifest.corpus.files}; edge corpus: ${fixtures.edge.length}; representative: ${fixtures.representative.length}`);
   console.log(`traits: ${JSON.stringify(fixtures.manifest.corpus)}`);
   if (command === "show") console.log(JSON.stringify(fixtures.manifest, null, 2));

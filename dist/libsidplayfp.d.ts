@@ -25,6 +25,17 @@ export type SamplingMethod = "INTERPOLATE" | "RESAMPLE_INTERPOLATE";
 /** Strength of reSIDfp's combined-waveform tables. */
 export type CombinedWaveforms = "AVERAGE" | "WEAK" | "STRONG";
 
+/** 6581 filter capacitors. A lower capacitance gives a brighter filter. */
+export type Caps6581 = "2200PF" | "470PF" | "330PF";
+
+/** FM sound chip of an SFX Sound Expander or FM-YAM cartridge. */
+export type OplModel = "YM3526" | "YM3812";
+
+/** Stereo placement requested by a version 5 SID file. */
+export type SidPan = "CENTER" | "LEFT" | "RIGHT";
+export type PanLayout = "STANDARD" | "LCR" | "CENTERFIRST" | "CENTERED";
+export type PanMode = "DIRECT" | "REVERSE" | "GROUP" | "SPREAD";
+
 /** As reported by the tune's own header, which is often "UNKNOWN". */
 export type TuneClock = "UNKNOWN" | "PAL" | "NTSC" | "ANY";
 export type TuneSidModel = "UNKNOWN" | "MOS6581" | "MOS8580" | "ANY";
@@ -59,6 +70,10 @@ export interface EmulationConfig {
   secondSidAddress?: number;
   /** I/O address of a third SID chip, or 0 to disable. */
   thirdSidAddress?: number;
+  /** FM chip used when a tune needs one. Defaults to `"YM3812"`. */
+  oplModel?: OplModel;
+  /** Install the FM chip even when the tune does not ask for it. */
+  forceOpl?: boolean;
 }
 
 export interface ResolvedEmulationConfig
@@ -70,7 +85,7 @@ export interface ResolvedEmulationConfig
 /**
  * reSIDfp analogue tuning. Rejected by the SIDLite artifact.
  *
- * `filter6581Range` and `old6581Caps` are **process-global**: reSIDfp applies
+ * `filter6581Range`, `caps6581` and `old6581Caps` are **process-global**: reSIDfp applies
  * them to a `FilterModelConfig6581` singleton through static methods, so they
  * affect every SID instance sharing this WASM module, including ones created
  * earlier. All the others are per-chip. Load a separate module instance if two
@@ -99,8 +114,20 @@ export interface FilterConfig {
    * Per chip.
    */
   dcbRes?: number;
-  /** Emulate the original, leakier 6581 filter capacitors. Process-global. */
+  /**
+   * 6581 filter capacitors, `"470PF"` by default. `"2200PF"` is the old, darker
+   * board and `"330PF"` the bright one. Process-global.
+   */
+  caps6581?: Caps6581;
+  /** Older spelling of `caps6581`: true is `"2200PF"`, false `"470PF"`. Process-global. */
   old6581Caps?: boolean;
+  /** Stronger pulse plus sawtooth on the 6581. Off by default. Per chip. */
+  strongPulseSaw6581?: boolean;
+  /**
+   * Background noise, a whole number from 0 (none) to 8, 5 by default. At 0 the quantization
+   * noise of the 16 bit output is audible. Per chip.
+   */
+  noiseLevel?: number;
   /** Strength of the combined-waveform tables. Per chip. */
   combinedWaveforms?: CombinedWaveforms;
 }
@@ -136,6 +163,16 @@ export interface SidTuneInfo {
   sidChipBases: number[];
   /** Declared model of each chip. */
   sidModels: TuneSidModel[];
+  /** Whether the file requests a stereo placement. Only version 5 files can. */
+  hasPanning: boolean;
+  panLayout: PanLayout;
+  panMode: PanMode;
+  /** Placement of each declared chip, `"CENTER"` without a request. */
+  sidPanning: SidPan[];
+  /** Whether the tune needs the FM chip at $DF00. */
+  fmOpl: boolean;
+  /** Length of the current song stored in the file, or 0 when it holds none. */
+  songLengthMs: number;
   infoStrings: string[];
   commentStrings: string[];
 }
@@ -156,6 +193,8 @@ export interface EngineInfo {
   sidChips: number;
   /** Chips the player actually instantiated. */
   installedSids: number;
+  /** Whether the FM chip is installed. */
+  installedOpl: boolean;
   sidModels: TuneSidModel[];
   /** `"WasmReSIDfp"` or `"WasmSIDLite"`. */
   builder: string;
