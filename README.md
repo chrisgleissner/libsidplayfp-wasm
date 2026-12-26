@@ -86,7 +86,7 @@ Per-voice control and register read-back, for players and visualisers:
 engine.mute(0, 2, true);            // silence voice 3 of the first chip
 engine.setFilterEnabled(0, false);  // bypass its analogue filter
 engine.getSidStatus(0);             // Uint8Array(32) of live register values
-engine.getInstalledSids();          // 1, 2 or 3 for multi-SID tunes
+engine.getInstalledSids();          // 1 to 15 for multi-SID tunes
 ```
 
 The reSIDfp engine additionally models the analogue filter closely enough that
@@ -97,7 +97,9 @@ if (engine.supportsFilterConfig()) {
   engine.setFilterConfig({
     filter6581Curve: 0.5,         // 0.0 (dark) .. 1.0 (bright)
     filter6581Range: 0.5,
-    old6581Caps: true,            // the leakier original capacitors
+    caps6581: "470PF",            // 2200PF (dark) | 470PF | 330PF (bright)
+    strongPulseSaw6581: false,    // stronger pulse plus sawtooth
+    noiseLevel: 5,                // background noise, 0 (none) .. 8
     combinedWaveforms: "AVERAGE", // AVERAGE | WEAK | STRONG
     dacLeakage: 1.0,              // DAC leakage, 0.0 (none) .. 1.0 (standard)
     offset6581: 1.0,              // 6581 digi loudness, 0.0 (average) .. 1.0 (loud)
@@ -108,9 +110,26 @@ if (engine.supportsFilterConfig()) {
 
 The last three values shown are the defaults.
 
-> `filter6581Range` and `old6581Caps` are process-global inside reSIDfp: they
+> `filter6581Range` and `caps6581` are process-global inside reSIDfp: they
 > reach a shared model through static methods, so they affect every player in
 > the same WebAssembly instance. The rest are per chip.
+
+### Many chips and FM sound
+
+SID files of version 5, which HVSC holds since release 86, use up to 15 SID chips, can
+ask for a stereo placement, and can need the FM chip of an SFX Sound Expander or
+FM-YAM cartridge. They load and play like any other file. `getTuneInfo()` tells what a
+file asks for:
+
+```ts
+const info = engine.getTuneInfo();
+info.sidChips;      // 8
+info.sidPanning;    // ["LEFT", "RIGHT", ...], used by the mixer in stereo
+info.fmOpl;         // true when the tune needs the FM chip
+info.songLengthMs;  // length stored in the file, 0 without one
+
+engine.setEmulationConfig({ oplModel: "YM3526" }); // the default is YM3812
+```
 
 ## ⚙️ Engines
 
@@ -239,7 +258,7 @@ import { LIBSIDPLAYFP_VERSION, LIBRESIDFP_VERSION } from "libsidplayfp-wasm";
 ```
 
 This package versions itself, on its own `1.x` line: an upstream engine bump
-takes a minor, a fix of our own takes a patch. So `1.2.0` tells you the binding
+takes a minor, a fix of our own takes a patch. So `1.3.0` tells you the binding
 changed, not which libsidplayfp is inside it - the constants above do that.
 
 It will switch to mirroring upstream once this distribution has a track record,
@@ -310,10 +329,10 @@ artifact rather than the source:
 
 **Weekly, and whenever the engine's own bytes change**
 
-- **1,678 tunes** selected from HVSC #85's 61,157 - every multi-SID, every
-  BASIC-driven RSID, every file with 32+ subtunes, plus 400 each sampled from
-  the RSID and zero-play-address populations - rendered through both engines and
-  compared against native builds. This also runs on any pull request that
+- **1,757 tunes** selected from HVSC #86's 61,722 - every multi-SID, every
+  version 5 file, every BASIC-driven RSID, every file with 32+ subtunes, plus 400
+  each sampled from the RSID and zero-play-address populations - rendered through
+  both engines and compared against native builds. This also runs on any pull request that
   touches the upstream pins, the toolchain or the bindings.
 - A soak renders two hours of emulated playback per engine and requires the
   WebAssembly heap to stay flat.

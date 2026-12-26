@@ -155,7 +155,7 @@ bun run test:parity
 ```
 
 `build:wasm` builds both engines from the exact pins. The first real-playback
-run fetches and checksum-verifies HVSC #85 and the VICE ROM cache. Reuse the
+run fetches and checksum-verifies HVSC #86 and the VICE ROM cache. Reuse the
 cache; do not add fixtures by downloading individual tunes from arbitrary
 servers.
 

@@ -4,14 +4,14 @@
 // number — see "Versioning" in README.md. These constants are the authority for
 // what a build actually contains.
 /** libsidplayfp release this build was compiled from, without the leading "v". */
-export const LIBSIDPLAYFP_VERSION = "3.1.1";
+export const LIBSIDPLAYFP_VERSION = "3.3.0";
 /** libresidfp release this build was compiled from, without the leading "v". */
-export const LIBRESIDFP_VERSION = "1.2.3";
+export const LIBRESIDFP_VERSION = "1.3.1";
 /** Immutable upstream commits, exactly as pinned in upstream.json. */
 export const UPSTREAM_COMMITS = {
-    libsidplayfp: "732fa8ec8131fc75aafc2eaea583ddcdeea2a3cc",
-    libresidfp: "32c8525418a643eaed8dfafa3d7039e250050cfa",
+    libsidplayfp: "3531a6847dc75eb7c1dd2df7e5c80afa2cb37331",
+    libresidfp: "b01667d1756def8b54723f66346ba84f7a813006",
 };
 /** Version of this npm package. */
-export const PACKAGE_VERSION = "1.2.0";
+export const PACKAGE_VERSION = "1.3.0";
 //# sourceMappingURL=upstream-versions.js.map

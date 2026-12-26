@@ -29,18 +29,30 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          RELEASE=$(gh api repos/libsidplayfp/libsidplayfp/releases/latest)
-          TAG=$(node -e 'const release = JSON.parse(process.argv[1]); if (release.draft || release.prerelease) process.exit(2); process.stdout.write(release.tag_name)' "$RELEASE")
-          COMMIT=$(git ls-remote https://github.com/libsidplayfp/libsidplayfp.git "refs/tags/${TAG}" "refs/tags/${TAG}^{}" | awk '/\^\{\}$/ { print $1; found = 1; exit } { fallback = $1 } END { if (!found && fallback) print fallback }')
-          test -n "$COMMIT"
-          node scripts/upstream.mjs status --ref "$TAG" --commit "$COMMIT" >> "$GITHUB_OUTPUT"
+          read_release() {
+            local release tag commit
+            release=$(gh api "repos/libsidplayfp/$1/releases/latest")
+            tag=$(node -e 'const release = JSON.parse(process.argv[1]); if (release.draft || release.prerelease) process.exit(2); process.stdout.write(release.tag_name)' "$release")
+            commit=$(git ls-remote "https://github.com/libsidplayfp/$1.git" "refs/tags/${tag}" "refs/tags/${tag}^{}" | awk '/\^\{\}$/ { print $1; found = 1; exit } { fallback = $1 } END { if (!found && fallback) print fallback }')
+            test -n "$commit"
+            echo "$tag $commit"
+          }
+          PLAYFP=$(read_release libsidplayfp)
+          RESIDFP=$(read_release libresidfp)
+          read -r TAG COMMIT <<< "$PLAYFP"
+          read -r RESIDFP_TAG RESIDFP_COMMIT <<< "$RESIDFP"
+          node scripts/upstream.mjs status --ref "$TAG" --commit "$COMMIT" \
+            --residfp-ref "$RESIDFP_TAG" --residfp-commit "$RESIDFP_COMMIT" >> "$GITHUB_OUTPUT"
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          echo "residfp_commit=$RESIDFP_COMMIT" >> "$GITHUB_OUTPUT"
 
       - name: Update immutable pin and package version
         if: steps.upstream.outputs.update == 'true'
         env:
           TAG: ${{ steps.upstream.outputs.candidate_ref }}
           COMMIT: ${{ steps.upstream.outputs.commit }}
+          RESIDFP_TAG: ${{ steps.upstream.outputs.candidate_residfp_ref }}
+          RESIDFP_COMMIT: ${{ steps.upstream.outputs.residfp_commit }}
         run: |
           set -euo pipefail
           PACKAGE=$(node -p "require('./package.json').name")
@@ -50,7 +62,8 @@ jobs:
           # whereas `A=$(cmd || echo fallback)` concatenates npm's error object
           # with the fallback and yields invalid JSON.
           PUBLISHED=$(npm view "$PACKAGE" versions --json --registry=https://registry.npmjs.org 2>/dev/null) || PUBLISHED='[]'
-          node scripts/upstream.mjs update --ref "$TAG" --commit "$COMMIT" --published "$PUBLISHED"
+          node scripts/upstream.mjs update --ref "$TAG" --commit "$COMMIT" \
+            --residfp-ref "$RESIDFP_TAG" --residfp-commit "$RESIDFP_COMMIT" --published "$PUBLISHED"
           node scripts/upstream.mjs verify --published "$PUBLISHED"
           bun install --frozen-lockfile
           git diff --check
@@ -61,15 +74,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.upstream.outputs.candidate_ref }}
           COMMIT: ${{ steps.upstream.outputs.commit }}
+          RESIDFP_TAG: ${{ steps.upstream.outputs.candidate_residfp_ref }}
+          RESIDFP_COMMIT: ${{ steps.upstream.outputs.residfp_commit }}
         run: |
           set -euo pipefail
-          BRANCH="automation/libsidplayfp-${TAG}"
+          BRANCH="automation/libsidplayfp-${TAG}-libresidfp-${RESIDFP_TAG}"
           VERSION=$(node -p "require('./package.json').version")
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
-          git add upstream.json package.json bun.lock src/upstream-versions.ts third_party/libsidplayfp
-          git commit -m "chore: update libsidplayfp to ${TAG}"
+          git add upstream.json package.json bun.lock src/upstream-versions.ts third_party
+          git commit -m "chore: update libsidplayfp to ${TAG} and libresidfp to ${RESIDFP_TAG}"
           git push --force-with-lease origin "$BRANCH"
           if gh pr view "$BRANCH" --json url --jq .url >/dev/null 2>&1; then
             exit 0
@@ -80,7 +95,7 @@ jobs:
             VERSION_NOTE="Upstream \`${TAG#v}\` is already taken by a downstream fix, so this release takes the next free patch, \`${VERSION}\`. See \"Versioning\" in the README."
           fi
           cat > /tmp/pr-body.md <<BODY
-          Automated stable-release update pinned to \`${COMMIT}\`.
+          Automated stable-release update: libsidplayfp \`${COMMIT}\`, libresidfp \`${RESIDFP_COMMIT}\`.
 
           ${VERSION_NOTE}
 
@@ -93,5 +108,5 @@ jobs:
           gh pr create \
             --base main \
             --head "$BRANCH" \
-            --title "chore: update libsidplayfp to ${TAG}" \
+            --title "chore: update libsidplayfp to ${TAG} and libresidfp to ${RESIDFP_TAG}" \
             --body-file /tmp/pr-body.md

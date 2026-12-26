@@ -23,6 +23,6 @@ parity is green.
 ## Real SID tunes
 
 No copyrighted SID files are stored here. Tests that need real tunes use the
-HVSC #85 corpus, which `scripts/hvsc-fixtures.mjs` downloads to a local cache
-(`.cache/hvsc-85`) and integrity-checks. That cache is excluded from the
+HVSC #86 corpus, which `scripts/hvsc-fixtures.mjs` downloads to a local cache
+(`.cache/hvsc-86`) and integrity-checks. That cache is excluded from the
 repository and from the published package.

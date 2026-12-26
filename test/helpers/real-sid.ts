@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 
-import { ensureHvsc85Fixtures } from "../../scripts/hvsc-fixtures.mjs";
+import { ensureHvscFixtures } from "../../scripts/hvsc-fixtures.mjs";
 
-const fixtures = await ensureHvsc85Fixtures();
+const fixtures = await ensureHvscFixtures();
 
 const primary = fixtures.representative.find(
   (fixture: { header: { format: string; chips: number; playAddress: number } }) =>
@@ -10,7 +10,7 @@ const primary = fixtures.representative.find(
 ) ?? fixtures.representative[0];
 
 if (!primary) {
-  throw new Error("HVSC 85 fixture cache did not provide a representative SID");
+  throw new Error("HVSC fixture cache did not provide a representative SID");
 }
 
 export const primarySidPath = primary.absolutePath;

@@ -4,10 +4,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { SidAudioEngine } from "../src/player.js";
-import { ensureHvsc85Fixtures } from "../scripts/hvsc-fixtures.mjs";
+import { ensureHvscFixtures } from "../scripts/hvsc-fixtures.mjs";
 import { ensureSystemRoms } from "../scripts/system-roms.mjs";
 
-const fixtures = await ensureHvsc85Fixtures();
+const fixtures = await ensureHvscFixtures();
 const roms = await ensureSystemRoms();
 const bytes = new Uint8Array(readFileSync(path.join(
   fixtures.c64MusicRoot, "MUSICIANS/A/Andy/Justincase_part_6.sid",

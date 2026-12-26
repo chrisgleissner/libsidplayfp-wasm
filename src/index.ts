@@ -143,7 +143,12 @@ export async function loadLibsidplayfp(
 export type {
     C64Model,
     CiaModel,
+    Caps6581,
     CombinedWaveforms,
+    OplModel,
+    PanLayout,
+    PanMode,
+    SidPan,
     EmulationConfig,
     EngineInfo,
     FilterConfig,

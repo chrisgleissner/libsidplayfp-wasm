@@ -168,13 +168,13 @@ function submoduleProblems(metadata) {
 }
 
 /**
- * Move the libsidplayfp submodule to the new pin and stage it.
+ * Move an upstream submodule to the new pin and stage it.
  *
  * This is the one place that fetches, because `update` is already the command
  * that talks to upstream.
  */
-function moveLibsidplayfpSubmodule(commit) {
-  const submodulePath = SUBMODULE_PATHS.libsidplayfp;
+function moveSubmodule(library, commit) {
+  const submodulePath = SUBMODULE_PATHS[library];
   const checkout = path.join(PACKAGE_ROOT, submodulePath);
   if (!existsSync(path.join(PACKAGE_ROOT, ".git")) || !existsSync(path.join(checkout, ".git"))) {
     process.stdout.write(`Note: ${submodulePath} is not checked out; move it to ${commit} before committing\n`);
@@ -233,26 +233,47 @@ async function get(field) {
   process.stdout.write(`${value}\n`);
 }
 
+/** The optional libresidfp release given next to the libsidplayfp one. */
+function readResidfpCandidate() {
+  const ref = readOption("--residfp-ref");
+  const commit = readOption("--residfp-commit");
+  if (!ref && !commit) return undefined;
+  if (!ref || !commit) throw new Error("--residfp-ref and --residfp-commit belong together");
+  return { ref, commit };
+}
+
+/** Negative when the candidate is older than the pin, 0 when it is the pin. */
+function compareCandidate(metadata, library, ref, commit) {
+  parseStableVersion(ref);
+  if (!SHA.test(commit)) throw new Error(`Expected an immutable 40-character commit, got: ${commit}`);
+  const comparison = compareVersions(ref, metadata[library].ref);
+  if (comparison === 0 && commit !== metadata[library].commit) {
+    throw new Error(`Refusing mutable upstream tag ${ref}: pinned ${metadata[library].commit}, received ${commit}`);
+  }
+  return comparison;
+}
+
 async function status() {
   const candidateRef = readOption("--ref");
   const candidateCommit = readOption("--commit");
-  if (!candidateRef || !candidateCommit) throw new Error("Usage: upstream.mjs status --ref vX.Y.Z --commit <40-hex-sha>");
-  parseStableVersion(candidateRef);
-  if (!SHA.test(candidateCommit)) throw new Error(`Expected an immutable 40-character commit, got: ${candidateCommit}`);
+  if (!candidateRef || !candidateCommit) {
+    throw new Error("Usage: upstream.mjs status --ref vX.Y.Z --commit <40-hex-sha> [--residfp-ref vX.Y.Z --residfp-commit <40-hex-sha>]");
+  }
 
   const metadata = await readMetadata();
-  const comparison = compareVersions(candidateRef, metadata.libsidplayfp.ref);
-  if (comparison === 0 && candidateCommit !== metadata.libsidplayfp.commit) {
-    throw new Error(
-      `Refusing mutable upstream tag ${candidateRef}: pinned ${metadata.libsidplayfp.commit}, received ${candidateCommit}`,
-    );
-  }
-  const update = comparison > 0;
+  const comparison = compareCandidate(metadata, "libsidplayfp", candidateRef, candidateCommit);
+  const residfp = readResidfpCandidate();
+  const residfpComparison = residfp ? compareCandidate(metadata, "libresidfp", residfp.ref, residfp.commit) : 0;
+  const update = comparison > 0 || residfpComparison > 0;
   process.stdout.write(`update=${update}\n`);
   process.stdout.write(`current_ref=${metadata.libsidplayfp.ref}\n`);
   process.stdout.write(`candidate_ref=${candidateRef}\n`);
-  if (comparison < 0) process.stdout.write("reason=candidate_is_older\n");
-  else if (comparison === 0) process.stdout.write("reason=already_pinned\n");
+  if (residfp) {
+    process.stdout.write(`current_residfp_ref=${metadata.libresidfp.ref}\n`);
+    process.stdout.write(`candidate_residfp_ref=${residfp.ref}\n`);
+  }
+  if (!update && comparison < 0) process.stdout.write("reason=candidate_is_older\n");
+  else if (!update) process.stdout.write("reason=already_pinned\n");
   else process.stdout.write("reason=new_stable_release\n");
 
   if (update) {
@@ -304,17 +325,24 @@ async function plan() {
 async function update() {
   const ref = readOption("--ref");
   const commit = readOption("--commit");
-  if (!ref || !commit) throw new Error("Usage: upstream.mjs update --ref vX.Y.Z --commit <40-hex-sha>");
-  parseStableVersion(ref);
-  if (!SHA.test(commit)) throw new Error(`Expected an immutable 40-character commit, got: ${commit}`);
+  if (!ref || !commit) {
+    throw new Error("Usage: upstream.mjs update --ref vX.Y.Z --commit <40-hex-sha> [--residfp-ref vX.Y.Z --residfp-commit <40-hex-sha>]");
+  }
 
   const metadata = await readMetadata();
-  if (compareVersions(ref, metadata.libsidplayfp.ref) < 0) {
-    throw new Error(`Refusing to move upstream backwards from ${metadata.libsidplayfp.ref} to ${ref}`);
+  const candidates = { libsidplayfp: { ref, commit } };
+  const residfp = readResidfpCandidate();
+  if (residfp) candidates.libresidfp = residfp;
+  for (const [library, candidate] of Object.entries(candidates)) {
+    if (compareCandidate(metadata, library, candidate.ref, candidate.commit) < 0) {
+      throw new Error(`Refusing to move upstream backwards from ${metadata[library].ref} to ${candidate.ref}`);
+    }
   }
-  moveLibsidplayfpSubmodule(commit);
-  metadata.libsidplayfp.ref = ref;
-  metadata.libsidplayfp.commit = commit;
+  for (const [library, candidate] of Object.entries(candidates)) {
+    moveSubmodule(library, candidate.commit);
+    metadata[library].ref = candidate.ref;
+    metadata[library].commit = candidate.commit;
+  }
 
   const packageJson = await readPackageJson();
   packageJson.version = versionForUpstream(
@@ -330,6 +358,7 @@ async function update() {
     packageJson.version === ref.slice(1)
       ? "mirrors upstream"
       : `${metadata.versioning.mode} of upstream ${ref.slice(1)}`;
+  if (residfp) process.stdout.write(`Pinned libresidfp ${residfp.ref} (${residfp.commit})\n`);
   process.stdout.write(
     `Pinned libsidplayfp ${ref} (${commit}) and set ${packageJson.name}@${packageJson.version} (${mirrors})\n`,
   );
