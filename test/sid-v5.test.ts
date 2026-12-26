@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { readFile } from "node:fs/promises";
 
 import { ensureHvscFixtures } from "../scripts/hvsc-fixtures.mjs";
-import { SidAudioEngine } from "../src/index.js";
+import loadLibsidplayfp, { SidAudioEngine } from "../src/index.js";
 
 /**
  * SID file version 5 adds up to 15 chips, a stereo placement and an FM chip.
@@ -76,7 +76,8 @@ describe.each(["residfp", "sidlite"] as const)("SID file version 5: %s", (engine
 
 describe("reSIDfp 1.3 filter settings", () => {
   it("applies the capacitors, the pulse plus sawtooth strength and the noise level", async () => {
-    const player = new SidAudioEngine({ engine: "residfp" });
+    // The capacitors reach every player of a module, so this test loads a module of its own.
+    const player = new SidAudioEngine({ module: loadLibsidplayfp({ engine: "residfp", locateFile: undefined }) });
     try {
       const tune = new Uint8Array(await readFile(old6581.absolutePath));
       await player.loadSidBuffer(tune);
