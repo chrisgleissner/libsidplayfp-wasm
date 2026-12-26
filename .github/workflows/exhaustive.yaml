@@ -43,7 +43,7 @@ concurrency:
 
 jobs:
   sweep:
-    name: Every HVSC #86 edge case, both engines, against native
+    name: "Every HVSC #86 edge case, both engines, against native"
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:

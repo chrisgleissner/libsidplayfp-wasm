@@ -41,10 +41,9 @@ jobs:
           RESIDFP=$(read_release libresidfp)
           read -r TAG COMMIT <<< "$PLAYFP"
           read -r RESIDFP_TAG RESIDFP_COMMIT <<< "$RESIDFP"
-          node scripts/upstream.mjs status --ref "$TAG" --commit "$COMMIT" \
-            --residfp-ref "$RESIDFP_TAG" --residfp-commit "$RESIDFP_COMMIT" >> "$GITHUB_OUTPUT"
-          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
-          echo "residfp_commit=$RESIDFP_COMMIT" >> "$GITHUB_OUTPUT"
+          STATUS=$(node scripts/upstream.mjs status --ref "$TAG" --commit "$COMMIT" \
+            --residfp-ref "$RESIDFP_TAG" --residfp-commit "$RESIDFP_COMMIT")
+          printf '%s\n' "$STATUS" "commit=$COMMIT" "residfp_commit=$RESIDFP_COMMIT" >> "$GITHUB_OUTPUT"
 
       - name: Update immutable pin and package version
         if: steps.upstream.outputs.update == 'true'
