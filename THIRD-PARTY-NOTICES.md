@@ -42,7 +42,7 @@ André Fachat      - reloc65
 Jarno Paananen    - HardSID UNIX builder
 ```
 
-This project modifies libsidplayfp before compiling it, including SIDLite sample
+This project modifies libsidplayfp before compiling it, including SID sample
 buffer capacity guards and mixer-pointer refreshes. See
 [`MODIFICATIONS.md`](MODIFICATIONS.md).
 
